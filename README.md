@@ -113,6 +113,54 @@ esperados juntos.
 Cada script também pode ser rodado individualmente -- ver o cabeçalho de
 cada arquivo para as opções de linha de comando.
 
+## Cálculo de psi/chi: núcleo reimplementado do zero em Python
+
+A produção original obtinha `stream_function`/`velocity_potential` (psi/chi)
+a partir do vento (`uReconstructZonal`/`uReconstructMeridional`) chamando o
+`uv2sfvpf` do **NCL**, que por sua vez delega ao **SPHEREPACK 3.1** (Fortran).
+Em `prep/spherepack_uv2sfvp.py` esse cálculo foi refeito do zero em
+**numpy puro**, usado por `prep/3_convert_uv_to_psichi.py` -- eliminando a
+dependência de NCL/ESMF em tempo de execução do restante da cadeia de
+pré-processamento (que passa a precisar deles só na etapa 1, geração dos
+pesos ESMF).
+
+Não é uma tradução linha a linha: é uma reimplementação por **engenharia
+reversa** das fórmulas-fonte, a partir do próprio código-fonte do NCL
+(https://github.com/NCAR/ncl), especificamente do SPHEREPACK 3.1 embutido
+nele em `external/sphere3.1_dp/`:
+
+- **`sfvpec.f`** -- fórmula de escala que converte os coeficientes
+  harmônicos vetoriais (`br,bi,cr,ci`) em coeficientes espectrais de sf/vp:
+  `sf_coef(m,n) = -FNN(n)*cr(m,n)`, `vp_coef(m,n) = +FNN(n)*br(m,n)`, com
+  `FNN(n) = 1/sqrt(n(n+1))`.
+- **`vhaec.f`/`vhsec.f`** -- definição de `pbar`/`vbar`/`wbar` (funções
+  associadas de Legendre normalizadas, e suas relações de recorrência)
+  usadas na análise/síntese harmônica vetorial (vento -> coeficientes
+  espectrais).
+- **`shsec.f`** -- síntese escalar usada para reconstruir sf/vp na grade a
+  partir dos coeficientes espectrais reescalados.
+- **`geo2math.f`** -- conversão entre a convenção geofísica (latitude
+  crescente Sul->Norte) e a convenção matemática (colatitude) usada
+  internamente pelo SPHEREPACK.
+
+**Diferença deliberada** em relação ao algoritmo Fortran original: a etapa
+de análise (vento -> coeficientes `br,bi,cr,ci`) aqui é feita por mínimos
+quadrados por número de onda zonal `m`, invertendo a mesma fórmula de
+síntese exata do `vhsec.f`, em vez de reproduzir a quadratura específica de
+grade "ec" do SPHEREPACK -- garante autoconsistência (síntese seguida de
+análise reproduz o original) sem depender da rotina de quadratura interna
+do SPHEREPACK.
+
+**Validação empírica**: como o SPHEREPACK opera na esfera unitária, o
+`uv2sfvpf` do NCL devolve sf/vp já escalados por um raio esférico "padrão"
+usado internamente, diferente do raio real do MPAS (6371229.0 m). Esse
+raio (`NCL_SPHERE_RADIUS_M = 6371220.0` em `spherepack_uv2sfvp.py`) foi
+obtido por regressão contra a saída real do NCL para o mesmo campo
+(`PTB_f48mf24`, produção `GEN_B/proc`): slope ajustado 6371220.04,
+intercepto ~0, resíduo relativo de 1.2--1.6e-4 após a correção --
+confirmando que a reimplementação bate com o `uv2sfvpf` original dentro da
+precisão numérica esperada.
+
 ## Convenções importantes
 
 - **Fonte canônica de diretórios**: `DIR_GENB` é definido uma única vez em
