@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Artefatos de compilacao do LaTeX em docs/ (mantem .tex fonte e .pdf final)
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc
+docs/*.synctex.gz
+
+# Config local do Claude Code (nao faz parte do processo)
+.claude/
+
+# Saidas/resultados de rodadas (nunca devem ser versionados)
+*.nc
+job_id*.txt
+logs_*/

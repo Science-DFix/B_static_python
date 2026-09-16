@@ -1,0 +1,443 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{tikz}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usetikzlibrary{arrows.meta, positioning}
+\usepackage{parskip}
+\usepackage[T1]{fontenc}
+
+\definecolor{usado}{RGB}{0,110,60}
+\definecolor{naousado}{RGB}{150,150,150}
+\definecolor{corA}{RGB}{31,88,163}
+\definecolor{corB}{RGB}{163,59,31}
+\definecolor{corC}{RGB}{120,31,163}
+
+\usepackage[colorlinks=true, linkcolor=corA, citecolor=corA, urlcolor=corA]{hyperref}
+\usepackage{xurl}
+
+\title{Método NMC: diferença entre previsões\\no pré-processamento da matriz $\mathbf{B}$}
+\author{GEN\_B / NEW\_GEN\_B}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Ideia}
+\label{sec:ideia}
+
+Sem ensemble, o erro de background é aproximado pela diferença entre duas
+previsões \emph{diferentes}, válidas no \textbf{mesmo instante}, mas com
+alcances (\emph{lead times}) distintos --- aqui, 24~h e 48~h (método de
+Parrish--Derber, conhecido como método NMC):
+\[
+  \mathrm{PTB}(t) \;=\; F_{48\mathrm{h}}(t) \;-\; F_{24\mathrm{h}}(t),
+\]
+onde $F_{n\mathrm{h}}(t)$ é a previsão de alcance $n$ horas, válida no
+instante $t$.
+
+\section{O que cada rodada do MPAS realmente produz}
+
+Cada rodada (\texttt{idate}) grava saída (\texttt{mpasout.*.nc}) \textbf{a
+cada 3 horas}, do instante inicial (T+0h) até T+48h --- 17 arquivos por
+rodada, não só 2. O pipeline usa \textbf{apenas dois} desses 17: o de
+T+24h e o de T+48h. Todos os outros (T+3h, T+6h, ..., T+21h, T+27h, ...,
+T+45h) existem no diretório mas não entram em nenhum cálculo do GEN\_B.
+
+\begin{center}
+\begin{tikzpicture}[x=0.155cm, y=1cm, font=\small]
+
+  % ===================== eixo de tempo (calendario) =====================
+  \draw[-{Latex[length=2mm]}, thick] (-2,0) -- (98,0);
+  \foreach \h/\lbl in {0/{29/dez 00Z}, 24/{30/dez 00Z}, 48/{31/dez 00Z}, 72/{01/jan 00Z}, 96/{02/jan 00Z}} {
+    \draw[thick] (\h,0.12) -- (\h,-0.12);
+    \node[below, font=\scriptsize] at (\h,-0.14) {\lbl};
+  }
+  \node[below, font=\scriptsize] at (48,-0.6) {\phantom{x}};
+
+  % ===================== Rodada A: idate = 29/dez 00Z =====================
+  \node[left, corA, font=\small\bfseries] at (-2,3) {idate 29/dez};
+  \draw[corA, thick] (0,3) -- (48,3);
+  \foreach \h in {0,3,...,48} {
+    \draw[naousado] (\h,2.9) -- (\h,3.1);
+  }
+  \draw[usado, very thick] (0,2.78) -- (0,3.22);
+  \node[above, usado, font=\scriptsize] at (0,3.25) {T+0h};
+  \draw[usado, very thick] (24,2.78) -- (24,3.22);
+  \node[above, usado, font=\scriptsize] at (24,3.25) {T+24h};
+  \draw[usado, very thick] (48,2.78) -- (48,3.22);
+  \node[above, usado, font=\scriptsize] at (48,3.25) {T+48h};
+
+  % ===================== Rodada B: idate = 30/dez 00Z =====================
+  \node[left, corB, font=\small\bfseries] at (-2,2) {idate 30/dez};
+  \draw[corB, thick] (24,2) -- (72,2);
+  \foreach \h in {24,27,...,72} {
+    \draw[naousado] (\h,1.9) -- (\h,2.1);
+  }
+  \foreach \h in {24,48,72} {
+    \draw[usado, very thick] (\h,1.78) -- (\h,2.22);
+  }
+
+  % ===================== Rodada C: idate = 31/dez 00Z =====================
+  \node[left, corC, font=\small\bfseries] at (-2,1) {idate 31/dez};
+  \draw[corC, thick] (48,1) -- (96,1);
+  \foreach \h in {48,51,...,96} {
+    \draw[naousado] (\h,0.9) -- (\h,1.1);
+  }
+  \foreach \h in {48,72,96} {
+    \draw[usado, very thick] (\h,0.78) -- (\h,1.22);
+  }
+
+  % ===================== linhas de pareamento (PTB) =====================
+  \draw[dashed, usado] (48,3) -- (48,-1.1);
+  \draw[dashed, usado] (72,2) -- (72,-1.1);
+
+  \node[draw, rounded corners, fill=yellow!12, align=center, font=\scriptsize]
+    at (48,-1.6) {PTB v31/dez\\[1pt]= A(T+48h) $-$ B(T+24h)};
+  \node[draw, rounded corners, fill=yellow!12, align=center, font=\scriptsize]
+    at (72,-1.6) {PTB v01/jan\\[1pt]= B(T+48h) $-$ C(T+24h)};
+
+\end{tikzpicture}
+\end{center}
+
+\textbf{Como ler}: cada linha colorida é uma rodada completa de 48~h,
+iniciada às 00Z do dia indicado à esquerda. Os tracinhos cinza claros são
+os 17 arquivos \texttt{mpasout} de cada rodada (a cada 3~h) que \textbf{não}
+são usados. Os tracinhos verdes grossos (em T+0h/T+24h/T+48h) marcam os
+únicos dois instantes realmente extraídos por rodada (T+24h e T+48h; T+0h é
+só a própria análise inicial, não é usada como previsão). As linhas
+tracejadas verticais mostram onde duas rodadas diferentes coincidem no
+mesmo instante calendário --- é aí que a subtração acontece.
+
+\subsection*{Por que T+24h e T+48h (e não outra combinação)?}
+
+Todas as rodadas começam às 00Z e são espaçadas em 24~h. Qualquer par
+\{T+$n$h, T+$n$+24h\} coincidiria com a rodada seguinte da mesma forma ---
+a escolha de 24/48 é convenção (alcances ``redondos'' de 1 e 2 dias), não
+uma exigência matemática. O que \emph{é} obrigatório: os dois alcances
+precisam diferir em exatamente 24~h (o espaçamento entre rodadas), senão
+nenhum par nunca se encontraria no mesmo \texttt{vdate}.
+
+\section{Tabela: de onde vem cada arquivo}
+
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\texttt{idate} (rodada) & \texttt{fhr} & \texttt{vdate} (data válida) & arquivo \texttt{mpasout} usado \\
+\midrule
+29/dez/2025 00Z & +24h & 30/dez/2025 00Z & \texttt{mpasout.2025-12-30\_00.00.00.nc} \\
+29/dez/2025 00Z & +48h & 31/dez/2025 00Z & \texttt{mpasout.2025-12-31\_00.00.00.nc} \\
+30/dez/2025 00Z & +24h & 31/dez/2025 00Z & \texttt{mpasout.2025-12-31\_00.00.00.nc} \\
+30/dez/2025 00Z & +48h & 01/jan/2026 00Z & \texttt{mpasout.2026-01-01\_00.00.00.nc} \\
+31/dez/2025 00Z & +24h & 01/jan/2026 00Z & \texttt{mpasout.2026-01-01\_00.00.00.nc} \\
+31/dez/2025 00Z & +48h & 02/jan/2026 00Z & \texttt{mpasout.2026-01-02\_00.00.00.nc} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Note que as rodadas de 30/dez e 31/dez aparecem \textbf{duas vezes cada}
+--- uma como origem do \texttt{FULL\_f24} de um \texttt{vdate}, outra como
+origem do \texttt{FULL\_f48} do \texttt{vdate} seguinte. Nenhuma rodada é
+usada uma única vez; cada uma contribui para dois PTBs diferentes.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\texttt{vdate} (arquivo PTB) & \texttt{FULL\_f48} vem de (\texttt{idate}) & \texttt{FULL\_f24} vem de (\texttt{idate}) \\
+\midrule
+31/dez/2025 00Z & 29/dez/2025 00Z & 30/dez/2025 00Z \\
+01/jan/2026 00Z & 30/dez/2025 00Z & 31/dez/2025 00Z \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{O que cada script faz, na ordem}
+\label{sec:scripts}
+
+\begin{enumerate}
+  \item \textbf{Script 3} (\texttt{3\_convert\_uv\_to\_psichi.py}): para cada
+        \texttt{idate} e cada \texttt{fhr}~$\in\{24,48\}$, calcula
+        \texttt{vdate = idate + fhr}, localiza \emph{apenas} o
+        \texttt{mpasout} de lead time \texttt{fhr} dentro de
+        \texttt{PREV\_MPAS/\{idate\}/} (ignorando os outros 15 arquivos de
+        3~em~3~h que existem ali), calcula \texttt{stream\_function} e
+        \texttt{velocity\_potential}, e grava em
+        \texttt{output/\{vdate\}/FULL\_f\{fhr\}.nc}.
+  \item \textbf{Script 4} (\texttt{4\_add\_variables.py}): mesmo
+        pareamento \texttt{idate}$\to$\texttt{vdate}; acrescenta
+        \texttt{temperature}, \texttt{spechum}, \texttt{surface\_pressure},
+        vento e \texttt{relhum} ao \texttt{FULL\_f\{fhr\}.nc} já criado.
+  \item \textbf{Script 5} (\texttt{5\_ncdiff.py}): varre \texttt{vdate}
+        (não \texttt{idate}); onde \textbf{ambos} \texttt{FULL\_f24.nc} e
+        \texttt{FULL\_f48.nc} existirem (vindos de \texttt{idate}s
+        diferentes, como na tabela acima), calcula
+        \texttt{PTB\_f48mf24.nc = FULL\_f48.nc}~$-$~\texttt{FULL\_f24.nc}.
+\end{enumerate}
+
+\subsection*{Intervalo de \texttt{vdate} coberto (derivado, não fixo)}
+
+Dado um intervalo de rodadas $[\texttt{idate}_\mathrm{ini},\texttt{idate}_\mathrm{fim}]$,
+o \texttt{FULL\_f24} cobre $\texttt{vdate}\in[\texttt{idate}_\mathrm{ini}{+}24\mathrm{h},\ \texttt{idate}_\mathrm{fim}{+}24\mathrm{h}]$
+e o \texttt{FULL\_f48} cobre $[\texttt{idate}_\mathrm{ini}{+}48\mathrm{h},\ \texttt{idate}_\mathrm{fim}{+}48\mathrm{h}]$.
+A interseção --- onde os dois arquivos existem e a diferença é possível --- é sempre:
+\[
+  \texttt{vdate}_\mathrm{ini} = \texttt{idate}_\mathrm{ini} + 48\mathrm{h}, \qquad
+  \texttt{vdate}_\mathrm{fim} = \texttt{idate}_\mathrm{fim} + 24\mathrm{h}.
+\]
+É essa fórmula que o script~5 usa para calcular seu próprio intervalo de
+\texttt{vdate} automaticamente a partir do intervalo de \texttt{idate} ---
+nunca precisa ser configurada à parte (ver \texttt{run\_prep\_pipeline.py}).
+
+\clearpage
+\section{Conversão vento $\to$ função de corrente / potencial de velocidade (Script 3)}
+\label{sec:uv2sfvp}
+
+Esta seção detalha o \textbf{Script 3} (\texttt{3\_convert\_uv\_to\_psichi.py}),
+citado na Seção~\ref{sec:scripts} apenas de passagem: a conversão do vento
+horizontal $(u,v)$ de cada \texttt{mpasout} selecionado (Seção~\ref{sec:scripts})
+para as variáveis \texttt{stream\_function} ($\psi$) e
+\texttt{velocity\_potential} ($\chi$), que são as variáveis de controle de
+vento efetivamente usadas no treino da matriz $\mathbf{B}$ (etapas
+\texttt{2a\_run\_hdiag\_var.py} em diante).
+
+\subsection*{Motivação e necessidade}
+
+O MPAS grava apenas o vento reconstruído nos centros das células
+(\texttt{uReconstructZonal}/\texttt{Meridional}) -- não $\psi$ nem $\chi$.
+O treino do BUMP/SABER, porém, precisa de $\psi,\chi$ porque:
+\begin{itemize}
+  \item são as variáveis que a etapa de balanço linear (\texttt{run\_vbal.py},
+        script~1 do treino) e as demais etapas do BUMP assumem como variáveis
+        de controle de vento -- convenção herdada do método NMC clássico
+        (Parrish e Derber, 1992) e comum a sistemas var/EnVar operacionais;
+  \item a decomposição de Helmholtz separa o vento em uma parte rotacional
+        (não-divergente, $\psi$) e uma parte divergente (irrotacional,
+        $\chi$), que são muito menos correlacionadas entre si -- e menos
+        correlacionadas com massa/temperatura -- do que $u,v$ brutos,
+        facilitando o balanço estatístico da matriz $\mathbf{B}$.
+\end{itemize}
+
+A cadeia de produção original (\texttt{GEN\_B/proc}, bash) delegava essa
+conversão à função embutida do NCL \texttt{uv2sfvpf}, que por baixo dos
+panos chama a biblioteca Fortran SPHEREPACK. Isso exigia, a cada
+\texttt{idate} processado: carregar o ambiente NCL/ESMF via módulo,
+regridar $(u,v)$ da malha MPAS para uma grade lat/lon regular (pré-requisito
+do SPHEREPACK, que só opera em grades regulares), invocar o NCL, e regridar
+$\psi,\chi$ de volta para a malha MPAS -- tudo via subprocessos externos ao
+Python, um por \texttt{idate}/\texttt{fhr}. Para uma campanha de treino de
+semanas a um ano (dezenas a centenas de \texttt{idate}s, como a rodada de
+$\sim$1~mês desta seção), esse padrão é lento (overhead de módulo/NCL a cada
+chamada) e não vetoriza entre níveis verticais nem entre datas.
+
+\textbf{Necessidade}: reimplementar \texttt{uv2sfvpf} em Python puro
+(\texttt{numpy}/\texttt{scipy}), eliminando a dependência de NCL em tempo de
+execução do pipeline diário. A etapa de geração dos \emph{pesos} de regrid
+ESMF (Script~1, \texttt{1\_generate\_ESMF\_weights.py}) continua usando
+NCL/ESMF de verdade -- mas só uma vez por malha/resolução, não uma vez por
+\texttt{idate} -- e os pesos ficam em disco (\texttt{ESMF\_weights/*.nc}),
+reaproveitados por todas as rodadas subsequentes via multiplicação de matriz
+esparsa.
+
+\subsection*{Formulação matemática}
+
+Decomposição de Helmholtz do vento horizontal na esfera: qualquer campo de
+vento não-divergente/rotacional mais irrotacional/divergente pode ser escrito
+como
+\[
+  \mathbf{V}_h \;=\; \hat{k}\times\nabla\psi \;+\; \nabla\chi ,
+\]
+com vorticidade relativa $\zeta$ e divergência horizontal $\delta$ dadas por
+\[
+  \zeta = \nabla^2\psi, \qquad \delta = \nabla^2\chi .
+\]
+$\psi$ (função de corrente) descreve a parte que gira em torno de si mesma
+sem convergir/divergir; $\chi$ (potencial de velocidade) descreve a parte que
+só expande/contrai, sem rotação (Figura~\ref{fig:helmholtz}).
+
+\begin{center}
+\begin{tikzpicture}[scale=1]
+  \begin{scope}[shift={(0,0)}]
+    \foreach \a in {0,45,...,315} {
+      \draw[-{Latex[length=2mm]}, corA, thick] ({1.4*cos(\a+10)},{1.4*sin(\a+10)}) arc (\a+10:\a+72:1.4cm);
+    }
+    \draw[naousado, dashed] (0,0) circle (1.4cm);
+    \node[align=center, font=\small] at (0,-2.1)
+      {campo \textbf{rotacional} (não-divergente)\\$\mathbf{V}_\psi=\hat{k}\times\nabla\psi,\ \ \zeta=\nabla^2\psi$};
+  \end{scope}
+  \begin{scope}[shift={(7,0)}]
+    \foreach \a in {0,45,...,315} {
+      \draw[-{Latex[length=2mm]}, corB, thick] ({0.35*cos(\a)},{0.35*sin(\a)}) -- ({1.4*cos(\a)},{1.4*sin(\a)});
+    }
+    \draw[naousado, dashed] (0,0) circle (1.4cm);
+    \node[align=center, font=\small] at (0,-2.1)
+      {campo \textbf{divergente} (irrotacional)\\$\mathbf{V}_\chi=\nabla\chi,\ \ \delta=\nabla^2\chi$};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+
+\textbf{Como ler} (Figura acima): esquema \emph{conceitual} -- não é saída
+real do modelo -- da decomposição do vento horizontal em parte rotacional
+($\psi$, esquerda) e parte divergente ($\chi$, direita).
+
+Na esfera, essa decomposição é feita via harmônicos esféricos vetoriais. Na
+convenção do SPHEREPACK (mesma usada pelo NCL, com $\theta$ = colatitude,
+$\varphi$ = longitude, $x=\cos\theta$), a base escalar normalizada e suas
+derivadas vetoriais associadas são
+\[
+  \bar P_n^m(\theta) = \sqrt{\tfrac{(2n+1)(n-m)!}{2(n+m)!}}\;
+    \frac{\sin^m\theta}{2^n n!}\, \frac{d^{\,n+m}}{dx^{\,n+m}}(x^2-1)^n ,
+\]
+\[
+  \bar V_n^m(\theta) = \frac{1}{\sqrt{n(n+1)}}\frac{d\bar P_n^m}{d\theta},
+  \qquad
+  \bar W_n^m(\theta) = \frac{m}{\sin\theta\sqrt{n(n+1)}}\,\bar P_n^m(\theta).
+\]
+A \textbf{análise harmônica vetorial} projeta o vento (na convenção
+"matemática" do SPHEREPACK, ver adiante) nessa base, produzindo quatro
+famílias de coeficientes espectrais $b_r,b_i,c_r,c_i$ (por grau $n$ e ordem
+zonal $m$) -- $b$ associado à parte divergente, $c$ à parte rotacional. A
+etapa seguinte (\texttt{sfvpec.f} no SPHEREPACK) apenas reescala esses
+coeficientes por
+\[
+  \psi\text{-coef}(m,n) = -F_n\, c_r(m,n), \qquad
+  \chi\text{-coef}(m,n) = +F_n\, b_r(m,n), \qquad
+  F_n = \frac{1}{\sqrt{n(n+1)}} ,
+\]
+(idem para as partes imaginárias $b_i,c_i$) -- ou seja, $\psi$ e $\chi$ têm,
+por construção, \emph{o mesmo espectro} do vento, apenas redistribuído entre
+parte rotacional/divergente e reescalado por $F_n$. Por fim, uma
+\textbf{síntese escalar} reconstrói $\psi,\chi$ na grade lat/lon a partir
+desses coeficientes.
+
+\subsection*{Esquema do pipeline (implementação)}
+
+\begin{center}
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners, align=center, minimum width=8.6cm,
+              minimum height=1.05cm, font=\small, fill=black!3},
+  lbl/.style={font=\scriptsize, midway, right=2mm, align=left, text width=5.6cm},
+  arr/.style={-{Latex[length=2.5mm]}, thick}
+]
+  \node[box, draw=corA] (mpas)   {vento $(u,v)$ na malha MPAS (Voronoi não-estruturada)\\\texttt{uReconstructZonal/Meridional}};
+  \node[box, draw=corB, below=1.15cm of mpas]  (ll1)  {$(u,v)$ na grade lat/lon regular $360\times720$ (0.5$^\circ$)};
+  \node[box, draw=corC, below=1.15cm of ll1]   (math) {$(v,w)$ em convenção "matemática" do SPHEREPACK\\(colatitude, polo N primeiro)};
+  \node[box, draw=usado, below=1.15cm of math] (coef) {coeficientes espectrais $b_r,b_i,c_r,c_i$\\(harmônicos esféricos vetoriais)};
+  \node[box, draw=usado, below=1.15cm of coef] (sfvp) {coeficientes $\psi,\chi$: $-F_n c_r,\ {+}F_n b_r$ (e partes imag.)};
+  \node[box, draw=corC, below=1.15cm of sfvp]  (synth) {$\psi,\chi$ na grade lat/lon, convenção matemática};
+  \node[box, draw=corB, below=1.15cm of synth] (ll2)  {$\psi,\chi$ na grade lat/lon geofísica, escalados pelo\\raio esférico interno do NCL};
+  \node[box, draw=corA, below=1.15cm of ll2]   (mpas2) {\texttt{stream\_function}, \texttt{velocity\_potential} na malha MPAS\\$\to$ \texttt{output/\{vdate\}/FULL\_f\{fhr\}.nc}};
+
+  \draw[arr] (mpas)  -- (ll1)   node[lbl] {regrid ESMF bilinear $W_{m2l}$\\(pesos do Script~1, único p/ toda a campanha)};
+  \draw[arr] (ll1)   -- (math)  node[lbl] {\texttt{geo2mathv}: inverte latitude,\\$v\!\to\!-v$, $w=u$};
+  \draw[arr] (math)  -- (coef)  node[lbl] {análise vetorial (equiv.\ \texttt{vhaec}):\\FFT em longitude + mín.\ quadrados\\por $m$ em latitude, em lote p/ todos\\os níveis verticais};
+  \draw[arr] (coef)  -- (sfvp)  node[lbl] {\texttt{sfvpec}: reescala por $F_n$};
+  \draw[arr] (sfvp)  -- (synth) node[lbl] {síntese escalar (equiv.\ \texttt{shsec})};
+  \draw[arr] (synth) -- (ll2)   node[lbl] {\texttt{math2geos} + fator\\raio esférico NCL / raio MPAS};
+  \draw[arr] (ll2)   -- (mpas2) node[lbl] {regrid ESMF bilinear $W_{l2m}$\\(mesmos pesos, sentido inverso)};
+\end{tikzpicture}
+\end{center}
+
+O regrid MPAS$\leftrightarrow$lat/lon é necessário porque a transformada
+harmônica esférica (SPHEREPACK) só está definida numa grade regular
+latitude/longitude -- a malha MPAS é uma malha de Voronoi não-estruturada.
+Os pesos bilineares $W_{m2l}$ e $W_{l2m}$ (matrizes esparsas) são gerados uma
+única vez pelo Script~1 (via \texttt{ESMF\_RegridWeightGen}, chamado de
+dentro de um script NCL) e reaproveitados em todas as rodadas.
+
+\subsection*{Engenharia reversa: de onde veio cada peça}
+
+A função NCL \texttt{uv2sfvpf} não é documentada ao nível de fórmula --
+apenas ``calcula função de corrente e potencial de velocidade a partir do
+vento''. Como o NCL é software livre, a implementação exata foi localizada
+diretamente no código-fonte do NCL no GitHub
+(\url{https://github.com/NCAR/ncl}), dentro de
+\texttt{external/sphere3.1\_dp/} (biblioteca SPHEREPACK~3.1 embutida), nos
+arquivos:
+\begin{itemize}
+  \item \texttt{sfvpec.f} -- relação entre coeficientes vetoriais
+        ($b_r,b_i,c_r,c_i$) e coeficientes escalares de $\psi,\chi$;
+  \item \texttt{vhaec.f} / \texttt{vhsec.f} -- análise e síntese harmônica
+        \emph{vetorial} (vento $\leftrightarrow$ coeficientes);
+  \item \texttt{shsec.f} -- síntese harmônica \emph{escalar} (coeficientes
+        $\to$ campo $\psi$ ou $\chi$ na grade);
+  \item \texttt{geo2math.f} -- conversão entre a convenção geofísica
+        (latitude crescente Sul$\to$Norte) e a convenção "matemática"
+        interna do SPHEREPACK (colatitude, polo Norte primeiro).
+\end{itemize}
+A reimplementação (\texttt{prep/spherepack\_uv2sfvp.py}) segue essas
+fórmulas termo a termo (docstring do módulo cita explicitamente cada
+arquivo-fonte). Uma diferença intencional: o SPHEREPACK real resolve a
+\emph{análise} vetorial ($u,v\to b_r,b_i,c_r,c_i$) com uma quadratura
+específica da grade "ec" (equally-spaced, com polos); a reimplementação
+resolve o mesmo passo por \textbf{mínimos quadrados}, invertendo a própria
+fórmula de \emph{síntese} exata (mesma base $\bar V,\bar W$), desacoplada em
+sistemas $2\times2$ por número de onda zonal $m$. Isso não reproduz o
+algoritmo interno do Fortran bit a bit, mas é autoconsistente (síntese após
+análise reproduz o campo original) -- e foi validado empiricamente contra
+saída real de produção (ver validação abaixo). Os níveis verticais são
+resolvidos em lote (mesma matriz de projeto, múltiplos lados direitos via
+\texttt{lstsq}), não um a um, para viabilizar campanhas de dezenas a
+centenas de \texttt{idate}s.
+
+Outro detalhe reverso-engenheirado: o SPHEREPACK opera na esfera de raio
+unitário, mas o \texttt{uv2sfvpf} do NCL devolve $\psi,\chi$ já escalados
+internamente pelo raio "esférico" padrão do NCL/ESMF
+($6{,}371220\times10^6$~m) -- que \emph{não} é o raio real do MPAS
+($6{,}371229\times10^6$~m). O bash de produção original já aplicava uma
+correção residual por essa razão de raios após chamar o NCL; a
+reimplementação Python aplica a mesma correção
+(\texttt{RATIO\_EARTH\_RADIUS} em \texttt{3\_convert\_uv\_to\_psichi.py}).
+
+\subsection*{Validação}
+
+A reimplementação foi validada por regressão linear contra a saída real de
+produção (NCL/ESMF, \texttt{PTB\_f48mf24} de \texttt{GEN\_B/proc}, o legado
+bash): inclinação $\approx 6{,}371220{,}04$ (praticamente o raio esférico
+interno do NCL), intercepto $\approx 0$, resíduo relativo da ordem de
+$1{,}2$--$1{,}6\times10^{-4}$ -- consistente com diferenças de precisão
+numérica/arredondamento entre a quadratura exata do Fortran e a inversão por
+mínimos quadrados em Python, não com um erro de fórmula.
+
+\subsection*{Ferramentas usadas}
+
+\begin{itemize}
+  \item \textbf{NCL} (NCAR Command Language) -- apenas como fonte de
+        referência (código e saída) para a engenharia reversa e validação;
+        não faz mais parte do pipeline diário de treino;
+  \item \textbf{ESMF / ESMF\_RegridWeightGen} -- geração dos pesos de regrid
+        bilinear MPAS$\leftrightarrow$lat/lon (Script~1, ainda em uso, uma
+        vez por malha/resolução);
+  \item \textbf{GitHub NCAR/ncl} -- acesso direto ao código-fonte Fortran do
+        SPHEREPACK~3.1 embutido no NCL;
+  \item \textbf{Python} (\texttt{numpy}, \texttt{scipy.sparse},
+        \texttt{netCDF4}) -- reimplementação e execução em produção;
+  \item regressão linear (\texttt{numpy}) contra saída real do NCL, para
+        validação quantitativa.
+\end{itemize}
+
+\subsection*{Referências}
+
+\begin{enumerate}
+  \item Parrish, D.~F.; Derber, J.~C. The National Meteorological Center's
+        Spectral Statistical-Interpolation Analysis System.
+        \emph{Monthly Weather Review}, 120, 1747--1763, 1992. (método NMC
+        citado na Seção~\ref{sec:ideia}.)
+  \item Adams, J.~C.; Swarztrauber, P.~N. SPHEREPACK: biblioteca Fortran de
+        transformadas harmônicas esféricas (análise/síntese escalar e
+        vetorial), desenvolvida no NCAR e distribuída junto ao código-fonte
+        do NCL. \emph{Nota técnica NCAR sobre o SPHEREPACK -- conferir
+        edição/ano exatos junto ao repositório oficial antes de citação
+        formal.}
+  \item NCAR Command Language (NCL), código-fonte, função
+        \texttt{uv2sfvpf} e biblioteca \texttt{external/sphere3.1\_dp/}.
+        \url{https://github.com/NCAR/ncl}
+  \item NCL Documentation -- \texttt{uv2sfvpf}.
+        \url{https://www.ncl.ucar.edu/Document/Functions/Built-in/uv2sfvpf.shtml}
+  \item ESMF (Earth System Modeling Framework) -- regridding e
+        \texttt{ESMF\_RegridWeightGen}. \url{https://earthsystemmodeling.org/regrid/}
+\end{enumerate}
+
+\end{document}
